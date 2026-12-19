@@ -44,24 +44,26 @@ class EpisodicBuffer(Dataset):
     
     def load(self, filename):
         data = torch.load(filename)
+        # NO +1 offset for actions/subactions/rewards: SplitSepsisCohort_shifted already pre-shifted them.
+        # notdones keeps the +1 offset so not_done[t] == 0 when next_state (obs[t+1]) is terminal.
         self.state = data['statevecs'][:, :-1, :]
-        self.action = data['actions'][:, 1:].unsqueeze(-1)  # Need to offset by 1 so that we predict actions that have not yet occurred
-        self.subaction = data['subactions'][:, 1:, :]  # Need to offset by 1 so that we predict actions that have not yet occurred
-        self.subactionvec = data['subactionvecs'][:, 1:, :]  # Need to offset by 1 so that we predict actions that have not yet occurred
-        self.reward = data['rewards'][:, 1:].unsqueeze(-1)  # Need to offset by 1
+        self.action = data['actions'][:, :-1].unsqueeze(-1)
+        self.subaction = data['subactions'][:, :-1, :]
+        self.subactionvec = data['subactionvecs'][:, :-1, :]
+        self.reward = data['rewards'][:, :-1].unsqueeze(-1)
         self.not_done = data['notdones'][:, 1:].unsqueeze(-1)
         self.subpibs = data['subpibs'][:, :-1, :]
         self.estm_subpibs = data['estm_subpibs'][:, :-1, :]
-        print(f"Episodic Buffer loaded with {len(self)} episides.")
+        print(f"Shifted Episodic Buffer loaded with {len(self)} episodes.")
 
 
 class SASRBuffer(object):
     def __init__(self, state_dim, num_actions, buffer_size=0):
         self.max_size = int(buffer_size)
         self.state = torch.zeros((self.max_size, state_dim))
-        self.action = torch.zeros((self.max_size, num_actions), dtype=torch.long)
+        self.action = torch.zeros((self.max_size, 1), dtype=torch.long)
         self.subaction = torch.zeros((self.max_size, 2), dtype=torch.long)
-        self.subactionvec = torch.zeros((self.max_size, 10), dtype=torch.long)
+        self.subactionvec = torch.zeros((self.max_size, 10))
         self.next_state = torch.zeros((self.max_size, state_dim))
         self.reward = torch.zeros((self.max_size, 1))
         self.not_done = torch.zeros((self.max_size, 1))
@@ -88,10 +90,12 @@ class SASRBuffer(object):
         for i in range(len(data['statevecs'])):
             lng = data['lengths'][i]
             state.append(data['statevecs'][i, :lng-1, :])
-            action.append(data['actions'][i, 1:lng])  # Need to offset by 1 so that we predict actions that have not yet occurred
-            subaction.append(data['subactions'][i, 1:lng, :])  # Need to offset by 1 so that we predict actions that have not yet occurred
-            subactionvec.append(data['subactionvecs'][i, 1:lng, :])  # Need to offset by 1 so that we predict actions that have not yet occurred
-            reward.append(data['rewards'][i, 1:lng])  # Need to offset by 1
+            # NO +1 offset for actions/subactions/rewards: SplitSepsisCohort_shifted already pre-shifted them.
+            # notdones keeps [1:lng] so not_done[t] == 0 when next_state (obs[t+1]) is terminal.
+            action.append(data['actions'][i, :lng-1])
+            subaction.append(data['subactions'][i, :lng-1, :])
+            subactionvec.append(data['subactionvecs'][i, :lng-1, :])
+            reward.append(data['rewards'][i, :lng-1])
             not_done.append(data['notdones'][i, 1:lng])
             subpibs.append(data['subpibs'][i, :lng-1, :])
             next_state.append(data['statevecs'][i, 1:lng, :])

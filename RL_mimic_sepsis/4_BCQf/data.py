@@ -59,9 +59,9 @@ class SASRBuffer(object):
     def __init__(self, state_dim, num_actions, buffer_size=0):
         self.max_size = int(buffer_size)
         self.state = torch.zeros((self.max_size, state_dim))
-        self.action = torch.zeros((self.max_size, num_actions), dtype=torch.long)
+        self.action = torch.zeros((self.max_size, 1), dtype=torch.long)
         self.subaction = torch.zeros((self.max_size, 2), dtype=torch.long)
-        self.subactionvec = torch.zeros((self.max_size, 10), dtype=torch.long)
+        self.subactionvec = torch.zeros((self.max_size, 10))
         self.next_state = torch.zeros((self.max_size, state_dim))
         self.reward = torch.zeros((self.max_size, 1))
         self.not_done = torch.zeros((self.max_size, 1))

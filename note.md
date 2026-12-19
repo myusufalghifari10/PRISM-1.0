@@ -39,6 +39,8 @@
 
 ## Hasil Akhir
 
+> **Catatan Audit (Known Issue pada angka shifted lama):** Angka *Shifted* pada tabel di bawah merupakan hasil sebelum perbaikan bug *double-shift* (di mana `SplitSepsisCohort_shifted.ipynb` sudah menggeser aksi/reward `+1`, lalu encoder, kNN shifted, `data_shifted.py`, dan `QuantitativeEval.ipynb` menggeser `+1` lagi menjadi `state_t -> action_{t+2}, reward_{t+2}`). Pipeline kode sudah diperbaiki, tetapi angka tabel perlu dijalankan ulang setelah data MIMIC-III tersedia.
+
 ### Non-shifted vs Shifted (τ=0.5)
 
 | Model | Non-shifted WIS | Non-shifted ESS | Shifted WIS | Shifted ESS |
@@ -68,7 +70,7 @@ Penelitian ini menghadapi dan menyelesaikan **dua tantangan** dalam offline RL u
 
 1. **Shifted alignment menghasilkan OPE yang jujur.** ESS shifted (171-188) lebih rendah dari non-shifted (200-231), tapi mencerminkan realita: berapa banyak sampel yang benar-benar mendukung policy ketika causal ordering benar. Mendekati Tang paper (178).
 
-2. **Shifted alignment meningkatkan performa BCQf.** WIS BCQf naik dari 94.79 (non-shifted) ke 96.06 (shifted) — peningkatan +1.27. Koreksi temporal ordering saja memberikan gain signifikan.
+2. **Shifted alignment meningkatkan performa BCQf (angka lama perlu di-rerun).** Pada log lama (sebelum fix double-shift), tabel mencatat WIS BCQf naik dari 93.68 (non-shifted) ke 96.06 (shifted), yaitu selisih +2.38 (sebelumnya tertulis 94.79 dan +1.27 secara tidak konsisten). Klaim ini harus diverifikasi ulang setelah re-run dengan data MIMIC-III.
 
 3. **BCQf baru unggul di pipeline yang benar.** Di non-shifted, BCQf kalah dari BCQ (−1.04 WIS). Di shifted, BCQf menang (+1.37 WIS, +16.8 ESS). Ini membuktikan dekomposisi faktorial bekerja optimal hanya saat data causally correct.
 

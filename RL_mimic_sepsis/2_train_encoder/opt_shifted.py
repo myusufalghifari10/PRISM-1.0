@@ -14,6 +14,7 @@ def main(hparams):
         dm.num_actions, 
         latent_dim=hparams.latent_dim,
         lr=hparams.lr,
+        shifted=True,
     )
     logger = CSVLogger("logs_shifted", name="AIS_LSTM_model_shifted")
 

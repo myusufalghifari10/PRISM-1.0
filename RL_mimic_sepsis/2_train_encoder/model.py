@@ -4,7 +4,7 @@ import torch.nn.functional as F
 import pytorch_lightning as pl
 
 class AIS_LSTM(pl.LightningModule):
-    def __init__(self, state_dim, context_dim, action_dim, latent_dim, hidden_dim=128, lr=1e-3):
+    def __init__(self, state_dim, context_dim, action_dim, latent_dim, hidden_dim=128, lr=1e-3, shifted=False):
         super().__init__()
         self.save_hyperparameters()
         self.validation_step_outputs = []
@@ -90,10 +90,15 @@ class AIS_LSTM(pl.LightningModule):
         # Compute mask for extra appended rows of observations (all zeros along dim 2)
         mask = (next_obs == 0).all(dim=2)
 
-        # Previous action is action observed at the current timestep
-        # Current action is the action of the next timestep
-        prev_act = act[:, :-1, :]
-        curr_act = act[:, 1:, :]
+        # In shifted data, SplitSepsisCohort_shifted already pairs obs_t with raw_act[t+1].
+        # Use act[:, :-1, :] as the action transitioning obs_t -> obs_{t+1}, and zero-pad
+        # the prior action at t=0 so no future action leaks into prev_act.
+        if getattr(self.hparams, "shifted", False):
+            prev_act = torch.cat([torch.zeros_like(act[:, :1, :]), act[:, :-2, :]], dim=1)
+            curr_act = act[:, :-1, :]
+        else:
+            prev_act = act[:, :-1, :]
+            curr_act = act[:, 1:, :]
         
         return curr_obs, curr_dem, prev_act, curr_act, next_obs, mask
 

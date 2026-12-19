@@ -36,6 +36,19 @@ class EpisodicBufferO(Dataset):
         self.estm_pibs = data['estm_pibs'][:, :-1, :]
         print(f"Episodic Buffer loaded with {len(self)} episides.")
 
+class EpisodicBufferOShifted(EpisodicBufferO):
+    """Non-factored episodic buffer for SHIFTED data (no +1 offset on actions/rewards)."""
+    def load(self, filename):
+        data = torch.load(filename)
+        self.state = data['statevecs'][:, :-1, :]
+        self.action = data['actions'][:, :-1].unsqueeze(-1)
+        self.reward = data['rewards'][:, :-1].unsqueeze(-1)
+        self.not_done = data['notdones'][:, 1:].unsqueeze(-1)
+        self.pibs = data['pibs'][:, :-1, :]
+        self.estm_pibs = data['estm_pibs'][:, :-1, :]
+        print(f"Shifted Episodic Buffer O loaded with {len(self)} episodes.")
+
+
 import torch.nn.functional as F
 def offline_evaluation_O(self, eval_buffer, weighted=True, eps=0.01):
     states, actions, rewards, not_dones, pibs, estm_pibs = eval_buffer
@@ -45,7 +58,7 @@ def offline_evaluation_O(self, eval_buffer, weighted=True, eps=0.01):
 
     ir = np.ones((n, horizon))
     for idx in range(n):
-        lng = (not_dones[idx, :, 0].sum() + 1).item()  # all but the final transition has notdone==1
+        lng = int((not_dones[idx, :, 0].sum() + 1).item())  # all but the final transition has notdone==1
 
         # Predict Q-values and Imitation probabilities
         q, _, i = self.Q(states[idx])
@@ -64,18 +77,21 @@ def offline_evaluation_O(self, eval_buffer, weighted=True, eps=0.01):
 
         # Compute importance sampling ratios
         a_obs = actions[idx, :, 0]
-        ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / pibs[idx, range(lng), a_obs[:lng]].cpu().numpy()
+        denom = np.clip(pibs[idx, range(lng), a_obs[:lng]].cpu().numpy(), 1e-12, None)
+        ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / denom
         ir[idx, lng:] = 1  # Mask out the padded timesteps
 
     weights = np.clip(ir.cumprod(axis=1), 0, 1e3)
     if weighted:
-        weights_norm = weights.sum(axis=0)
+        weights_norm = np.clip(weights.sum(axis=0), 1e-12, None)
     else:
         weights_norm = weights.shape[0]
     weights /= weights_norm
 
-    ess = (weights[:,-1].sum()) ** 2 / (((weights[:,-1]) ** 2).sum())
-    estm = (weights[:,-1] * discounted_rewards.sum(axis=-1)).sum()
+    w_end = weights[:, -1]
+    w_sq_sum = (w_end ** 2).sum()
+    ess = (w_end.sum() ** 2) / w_sq_sum if w_sq_sum > 0 else 0.0
+    estm = (w_end * discounted_rewards.sum(axis=-1)).sum()
 
     return estm, ess
 
@@ -194,13 +210,14 @@ class EpisodicBufferFShifted(Dataset):
 
     def load(self, filename):
         data = torch.load(filename)
-        # NO +1 offset — shifted data already pre-shifted
+        # NO +1 offset for actions/subactions/rewards: shifted data already pre-shifted.
+        # notdones keeps the +1 offset so not_done[t] == 0 when next_state (obs[t+1]) is terminal.
         self.state = data['statevecs'][:, :-1, :]
         self.action = data['actions'][:, :-1].unsqueeze(-1)
         self.subaction = data['subactions'][:, :-1, :]
         self.subactionvec = data['subactionvecs'][:, :-1, :]
         self.reward = data['rewards'][:, :-1].unsqueeze(-1)
-        self.not_done = data['notdones'][:, :-1].unsqueeze(-1)
+        self.not_done = data['notdones'][:, 1:].unsqueeze(-1)
         self.subpibs = data['subpibs'][:, :-1, :]
         self.estm_subpibs = data['estm_subpibs'][:, :-1, :]
         print(f"Shifted Episodic Buffer loaded with {len(self)} episodes.")
@@ -214,7 +231,7 @@ def offline_evaluation_F(self, eval_buffer, weighted=True, eps=0.01):
 
     ir = np.ones((n, horizon))
     for idx in range(n):
-        lng = (not_dones[idx, :, 0].sum() + 1).item()  # all but the final transition has notdone==1
+        lng = int((not_dones[idx, :, 0].sum() + 1).item())  # all but the final transition has notdone==1
 
         # Predict Q-values and Imitation probabilities
         q, _, i = self.Q(states[idx])
@@ -234,18 +251,24 @@ def offline_evaluation_F(self, eval_buffer, weighted=True, eps=0.01):
 
         # Compute importance sampling ratios
         a_obs = actions[idx, :, 0]
-        ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / \
-            (subpibs[idx, range(lng), a_obs[:lng] % 5].cpu().numpy() * subpibs[idx, range(lng), 5+a_obs[:lng] // 5].cpu().numpy())
+        denom = np.clip(
+            subpibs[idx, range(lng), a_obs[:lng] % 5].cpu().numpy() * subpibs[idx, range(lng), 5 + a_obs[:lng] // 5].cpu().numpy(),
+            1e-12,
+            None,
+        )
+        ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / denom
         ir[idx, lng:] = 1  # Mask out the padded timesteps
 
     weights = np.clip(ir.cumprod(axis=1), 0, 1e3)
     if weighted:
-        weights_norm = weights.sum(axis=0)
+        weights_norm = np.clip(weights.sum(axis=0), 1e-12, None)
     else:
         weights_norm = weights.shape[0]
     weights /= weights_norm
 
-    ess = (weights[:,-1].sum()) ** 2 / (((weights[:,-1]) ** 2).sum())
-    estm = (weights[:,-1] * discounted_rewards.sum(axis=-1)).sum()
+    w_end = weights[:, -1]
+    w_sq_sum = (w_end ** 2).sum()
+    ess = (w_end.sum() ** 2) / w_sq_sum if w_sq_sum > 0 else 0.0
+    estm = (w_end * discounted_rewards.sum(axis=-1)).sum()
 
     return estm, ess

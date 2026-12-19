@@ -40,13 +40,15 @@ class EpisodicBuffer(Dataset):
     
     def load(self, filename):
         data = torch.load(filename)
+        # NO +1 offset for actions/rewards: SplitSepsisCohort_shifted already pre-shifted them.
+        # notdones keeps the +1 offset so not_done[t] == 0 when next_state (obs[t+1]) is terminal.
         self.state = data['statevecs'][:, :-1, :]
-        self.action = data['actions'][:, 1:].unsqueeze(-1)  # Need to offset by 1 so that we predict actions that have not yet occurred
-        self.reward = data['rewards'][:, 1:].unsqueeze(-1)  # Need to offset by 1
+        self.action = data['actions'][:, :-1].unsqueeze(-1)
+        self.reward = data['rewards'][:, :-1].unsqueeze(-1)
         self.not_done = data['notdones'][:, 1:].unsqueeze(-1)
         self.pibs = data['pibs'][:, :-1, :]
         self.estm_pibs = data['estm_pibs'][:, :-1, :]
-        print(f"Episodic Buffer loaded with {len(self)} episides.")
+        print(f"Shifted Episodic Buffer loaded with {len(self)} episodes.")
 
 
 class SASRBuffer(object):
@@ -78,8 +80,10 @@ class SASRBuffer(object):
         for i in range(len(data['statevecs'])):
             lng = data['lengths'][i]
             state.append(data['statevecs'][i, :lng-1, :])
-            action.append(data['actions'][i, 1:lng])  # Need to offset by 1 so that we predict actions that have not yet occurred
-            reward.append(data['rewards'][i, 1:lng])  # Need to offset by 1
+            # NO +1 offset for actions/rewards: SplitSepsisCohort_shifted already pre-shifted them.
+            # notdones keeps [1:lng] so not_done[t] == 0 when next_state (obs[t+1]) is terminal.
+            action.append(data['actions'][i, :lng-1])
+            reward.append(data['rewards'][i, :lng-1])
             not_done.append(data['notdones'][i, 1:lng])
             pibs.append(data['pibs'][i, :lng-1, :])
             next_state.append(data['statevecs'][i, 1:lng, :])

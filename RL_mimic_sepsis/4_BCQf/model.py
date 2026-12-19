@@ -112,6 +112,7 @@ class BCQf(pl.LightningModule):
         
         # Number of training iterations
         self.iterations = 0
+        self.register_buffer("all_subactions_vec", all_subactions_vec.clone())
         
     @staticmethod
     def add_model_specific_args(parent_parser):
@@ -129,7 +130,6 @@ class BCQf(pl.LightningModule):
         return self.Q(state)
     
     def configure_optimizers(self):
-        self.all_subactions_vec = all_subactions_vec.to(self.device)
         self.Q_optimizer = torch.optim.Adam(self.Q.parameters(), lr=self.hparams.lr, weight_decay=self.hparams.weight_decay)
         return self.Q_optimizer
     
@@ -227,7 +227,7 @@ class BCQf(pl.LightningModule):
 
         ir = np.ones((n, horizon))
         for idx in range(n):
-            lng = (not_dones[idx, :, 0].sum() + 1).item()  # all but the final transition has notdone==1
+            lng = int((not_dones[idx, :, 0].sum() + 1).item())  # all but the final transition has notdone==1
 
             # Predict Q-values and Imitation probabilities
             q, _, i = self.Q(states[idx])
@@ -247,18 +247,24 @@ class BCQf(pl.LightningModule):
 
             # Compute importance sampling ratios
             a_obs = actions[idx, :, 0]
-            ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / \
-                (subpibs[idx, range(lng), a_obs[:lng] % 5].cpu().numpy() * subpibs[idx, range(lng), 5+a_obs[:lng] // 5].cpu().numpy())
+            denom = np.clip(
+                subpibs[idx, range(lng), a_obs[:lng] % 5].cpu().numpy() * subpibs[idx, range(lng), 5 + a_obs[:lng] // 5].cpu().numpy(),
+                1e-12,
+                None,
+            )
+            ir[idx, :lng] = pie_soft[range(lng), a_obs[:lng].cpu().numpy()] / denom
             ir[idx, lng:] = 1  # Mask out the padded timesteps
 
         weights = np.clip(ir.cumprod(axis=1), 0, 1e3)
         if weighted:
-            weights_norm = weights.sum(axis=0)
+            weights_norm = np.clip(weights.sum(axis=0), 1e-12, None)
         else:
             weights_norm = weights.shape[0]
         weights /= weights_norm
 
-        ess = (weights[:,-1].sum()) ** 2 / (((weights[:,-1]) ** 2).sum())
-        estm = (weights[:,-1] * discounted_rewards.sum(axis=-1)).sum()
+        w_end = weights[:, -1]
+        w_sq_sum = (w_end ** 2).sum()
+        ess = (w_end.sum() ** 2) / w_sq_sum if w_sq_sum > 0 else 0.0
+        estm = (w_end * discounted_rewards.sum(axis=-1)).sum()
 
         return estm, ess

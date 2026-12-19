@@ -33,7 +33,7 @@ def load_datasets():
     test_dataset = TensorDataset(
         test_data['demographics'], 
         test_data['observations'], 
-        test_data['subactionvecs'], 
+        test_data['actionvecs'], 
         test_data['lengths'], 
     )
     
